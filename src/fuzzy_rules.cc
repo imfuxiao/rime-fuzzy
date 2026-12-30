@@ -667,8 +667,7 @@ bool IsMandarinPinyinDictionary(const std::string& dict_name) {
 
 }  // namespace
 
-std::vector<std::string> BuildFuzzyAlgebraRules(uint32_t mask,
-                                                bool penalize_fuzzy) {
+std::vector<std::string> BuildFuzzyAlgebraRules(uint32_t mask) {
   std::vector<std::string> rules;
   const uint32_t effective =
       mask & static_cast<uint32_t>(kRimeFuzzy_AllValidMask);
@@ -676,15 +675,14 @@ std::vector<std::string> BuildFuzzyAlgebraRules(uint32_t mask,
     return rules;
   }
 
-  const std::string op = penalize_fuzzy ? "fuzz" : "derive";
   bool emitted_initial = false;
   auto add_initial = [&](const char* body) {
-    rules.push_back(op + body);
+    rules.push_back(std::string("derive") + body);
     emitted_initial = true;
   };
   bool emitted_final = false;
   auto add_final = [&](const char* body) {
-    rules.push_back(op + body);
+    rules.push_back(std::string("derive") + body);
     emitted_final = true;
   };
 

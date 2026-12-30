@@ -93,12 +93,9 @@ int main() {
       std::cerr << "invalid RimeFuzzyDeployApi table\n";
       ok = false;
     } else {
-      fuzzy_api->set_fuzzy_pinyin_mask(kRimeFuzzy_ZH_to_Z | kRimeFuzzy_N_to_L,
-                                       True);
-      Bool penalize = False;
-      const uint32_t roundtrip = fuzzy_api->get_fuzzy_pinyin_mask(&penalize);
+      fuzzy_api->set_fuzzy_pinyin_mask(kRimeFuzzy_ZH_to_Z | kRimeFuzzy_N_to_L);
+      const uint32_t roundtrip = fuzzy_api->get_fuzzy_pinyin_mask();
       ok &= (roundtrip == (kRimeFuzzy_ZH_to_Z | kRimeFuzzy_N_to_L));
-      ok &= (penalize == True);
 
       // End-to-end deployment + query through module API alone
       api->start_maintenance(True);

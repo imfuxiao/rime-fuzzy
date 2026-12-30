@@ -31,13 +31,12 @@
 
 namespace {
 
-constexpr uint64_t kDefaultPenalizeBit = uint64_t{1} << 32;
-constexpr uint64_t kConfiguredBit = uint64_t{1} << 33;
+constexpr uint64_t kConfiguredBit = uint64_t{1} << 32;
 
-// Bit 33: host explicitly called `set_fuzzy_pinyin_mask` (0 = unconfigured
+// Bit 32: host explicitly called `set_fuzzy_pinyin_mask` (0 = unconfigured
 // pass-through so incidental maintenance tasks never wipe previously deployed
-// fuzzy builds); Bit 32: penalize_fuzzy (default 1 = true); Bits 0..31: mask.
-std::atomic<uint64_t> g_fuzzy_state{kDefaultPenalizeBit};
+// fuzzy builds); Bits 0..31: mask.
+std::atomic<uint64_t> g_fuzzy_state{0};
 
 std::mutex g_live_cache_mutex;
 // Keeps invalidated `Config` handles alive across `OnBeforeSchemaDeploy` ->
@@ -45,48 +44,33 @@ std::mutex g_live_cache_mutex;
 // cache does not expire and reload stale `prebuilt_data_dir` artifacts.
 std::map<std::string, rime::an<rime::Config>> g_pinned_invalidated_configs;
 
-void ReadFuzzyState(uint32_t* out_mask,
-                    bool* out_penalize,
-                    bool* out_configured = nullptr) {
+void ReadFuzzyState(uint32_t* out_mask, bool* out_configured = nullptr) {
   const uint64_t packed = g_fuzzy_state.load(std::memory_order_relaxed);
   *out_mask =
       static_cast<uint32_t>(packed & 0xFFFFFFFFu) & kRimeFuzzy_AllValidMask;
-  *out_penalize = ((packed >> 32) & 1u) != 0;
   if (out_configured) {
-    *out_configured = ((packed >> 33) & 1u) != 0;
+    *out_configured = ((packed >> 32) & 1u) != 0;
   }
 }
 
-std::string MakeFuzzySignature(uint32_t mask, bool penalize) {
+std::string MakeFuzzySignature(uint32_t mask) {
   if (mask == 0) {
     return "0";
   }
-  return std::to_string(mask) + (penalize ? ":fuzz" : ":derive");
+  return std::to_string(mask);
 }
 
-bool ParseFuzzySignature(const std::string& sig,
-                         uint32_t* out_mask,
-                         bool* out_penalize) {
+bool ParseFuzzySignature(const std::string& sig, uint32_t* out_mask) {
   if (sig.empty() || sig == "0") {
     *out_mask = 0;
-    *out_penalize = true;
     return true;
-  }
-  const size_t colon = sig.find(':');
-  if (colon == std::string::npos || colon == 0) {
-    return false;
-  }
-  const std::string mode = sig.substr(colon + 1);
-  if (mode != "fuzz" && mode != "derive") {
-    return false;
   }
   char* end_ptr = nullptr;
   const unsigned long parsed = std::strtoul(sig.c_str(), &end_ptr, 10);
-  if (end_ptr != sig.c_str() + colon) {
+  if (end_ptr == sig.c_str() || (*end_ptr != '\0' && *end_ptr != ':')) {
     return false;
   }
   *out_mask = static_cast<uint32_t>(parsed) & kRimeFuzzy_AllValidMask;
-  *out_penalize = (mode == "fuzz");
   return true;
 }
 
@@ -129,15 +113,14 @@ void OnBeforeSchemaDeploy(rime::Deployer* deployer,
   }
   try {
     uint32_t mask = 0;
-    bool penalize = true;
     bool configured = false;
-    ReadFuzzyState(&mask, &penalize, &configured);
+    ReadFuzzyState(&mask, &configured);
     if (!configured) {
       // Host has not configured fuzzy-pinyin in this process; preserve existing
       // deployed artifacts untouched.
       return;
     }
-    const std::string expected_sig = MakeFuzzySignature(mask, penalize);
+    const std::string expected_sig = MakeFuzzySignature(mask);
 
     const std::string file_name = schema_id + ".schema.yaml";
     const rime::path staging_path = deployer->staging_dir / file_name;
@@ -217,9 +200,8 @@ class FuzzyConfigCompilerPlugin : public rime::ConfigCompilerPlugin {
     }
 
     uint32_t mask = 0;
-    bool penalize = true;
     bool configured = false;
-    ReadFuzzyState(&mask, &penalize, &configured);
+    ReadFuzzyState(&mask, &configured);
     if (!configured) {
       // Inherit previously deployed `fuzzy_sig` if this schema is being rebuilt
       // due to an unrelated YAML edit (e.g. `.custom.yaml` change) while the
@@ -237,12 +219,12 @@ class FuzzyConfigCompilerPlugin : public rime::ConfigCompilerPlugin {
           rime::string prev_sig;
           if (prev_cfg.LoadFromFile(prev_path) &&
               prev_cfg.GetString("__build_info/fuzzy_sig", &prev_sig)) {
-            ParseFuzzySignature(prev_sig, &mask, &penalize);
+            ParseFuzzySignature(prev_sig, &mask);
           }
         }
       }
     }
-    const std::string sig = MakeFuzzySignature(mask, penalize);
+    const std::string sig = MakeFuzzySignature(mask);
 
     *rime::Cow(rime::Cow(resource, "__build_info"), "fuzzy_sig") =
         rime::New<rime::ConfigValue>(sig);
@@ -258,7 +240,7 @@ class FuzzyConfigCompilerPlugin : public rime::ConfigCompilerPlugin {
       return true;
     }
 
-    const auto rules = rime::fuzzy::BuildFuzzyAlgebraRules(mask, penalize);
+    const auto rules = rime::fuzzy::BuildFuzzyAlgebraRules(mask);
     if (rules.empty()) {
       return true;
     }
@@ -393,42 +375,36 @@ rime::connection g_after_deploy_connection;
 
 extern "C" {
 
-RIME_DLL void rime_set_fuzzy_pinyin_mask(uint32_t mask, Bool penalize_fuzzy) {
+RIME_DLL void rime_set_fuzzy_pinyin_mask(uint32_t mask) {
   const uint32_t clean_mask =
       mask & static_cast<uint32_t>(kRimeFuzzy_AllValidMask);
-  const uint64_t packed =
-      kConfiguredBit | (static_cast<uint64_t>(penalize_fuzzy ? 1u : 0u) << 32) |
-      clean_mask;
+  const uint64_t packed = kConfiguredBit | clean_mask;
   g_fuzzy_state.store(packed, std::memory_order_relaxed);
 
   if (RimeModule* mod = rime::ModuleManager::instance().Find("fuzzy");
       mod && mod->get_api && mod->get_api != &rime_fuzzy_get_api) {
     auto* ext_api = reinterpret_cast<RimeFuzzyDeployApi*>(mod->get_api());
     if (ext_api && RIME_PROVIDED(ext_api, set_fuzzy_pinyin_mask)) {
-      ext_api->set_fuzzy_pinyin_mask(clean_mask, penalize_fuzzy);
+      ext_api->set_fuzzy_pinyin_mask(clean_mask);
     }
   }
 }
 
-RIME_DLL uint32_t rime_get_fuzzy_pinyin_mask(Bool* out_penalize_fuzzy) {
+RIME_DLL uint32_t rime_get_fuzzy_pinyin_mask(void) {
   if (RimeModule* mod = rime::ModuleManager::instance().Find("fuzzy");
       mod && mod->get_api && mod->get_api != &rime_fuzzy_get_api) {
     auto* ext_api = reinterpret_cast<RimeFuzzyDeployApi*>(mod->get_api());
     if (ext_api && RIME_PROVIDED(ext_api, get_fuzzy_pinyin_mask)) {
-      return ext_api->get_fuzzy_pinyin_mask(out_penalize_fuzzy);
+      return ext_api->get_fuzzy_pinyin_mask();
     }
   }
   uint32_t mask = 0;
-  bool penalize = true;
-  ReadFuzzyState(&mask, &penalize);
-  if (out_penalize_fuzzy) {
-    *out_penalize_fuzzy = penalize ? True : False;
-  }
+  ReadFuzzyState(&mask);
   return mask;
 }
 
 RIME_DLL void rime_clear_fuzzy_pinyin_override(void) {
-  g_fuzzy_state.store(kDefaultPenalizeBit, std::memory_order_relaxed);
+  g_fuzzy_state.store(0, std::memory_order_relaxed);
 
   if (RimeModule* mod = rime::ModuleManager::instance().Find("fuzzy");
       mod && mod->get_api && mod->get_api != &rime_fuzzy_get_api) {
@@ -443,17 +419,12 @@ RIME_DLL void rime_clear_fuzzy_pinyin_override(void) {
 
 namespace hamster {
 
-RIME_DLL void set_fuzzy_pinyin_mask(uint32_t mask, bool penalize_fuzzy) {
-  rime_set_fuzzy_pinyin_mask(mask, penalize_fuzzy ? True : False);
+RIME_DLL void set_fuzzy_pinyin_mask(uint32_t mask) {
+  rime_set_fuzzy_pinyin_mask(mask);
 }
 
-RIME_DLL uint32_t get_fuzzy_pinyin_mask(bool* out_penalize_fuzzy) {
-  Bool penalize = True;
-  const uint32_t mask = rime_get_fuzzy_pinyin_mask(&penalize);
-  if (out_penalize_fuzzy) {
-    *out_penalize_fuzzy = (penalize != False);
-  }
-  return mask;
+RIME_DLL uint32_t get_fuzzy_pinyin_mask() {
+  return rime_get_fuzzy_pinyin_mask();
 }
 
 RIME_DLL void clear_fuzzy_pinyin_override() {

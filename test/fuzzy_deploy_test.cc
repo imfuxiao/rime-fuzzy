@@ -325,9 +325,8 @@ menu:
   // Phase 1 (Main App Deploy): set fuzzy mask in memory and run Rime deploy.
   hamster::set_fuzzy_pinyin_mask(
       hamster::kFuzzy_ZH_to_Z | hamster::kFuzzy_Z_to_ZH |
-          hamster::kFuzzy_N_to_L | hamster::kFuzzy_H_to_F |
-          hamster::kFuzzy_ENG_to_EN | hamster::kFuzzy_AN_to_ANG,
-      /*penalize_fuzzy=*/true);
+      hamster::kFuzzy_N_to_L | hamster::kFuzzy_H_to_F |
+      hamster::kFuzzy_ENG_to_EN | hamster::kFuzzy_AN_to_ANG);
 
   {
     const char* kDeployModules[] = {"default", "deployer", "fuzzy", nullptr};
@@ -357,12 +356,12 @@ menu:
   ASSERT_NE(algebra, nullptr);
   ASSERT_GE(algebra->size(), 4u);
   EXPECT_EQ(algebra->GetValueAt(0)->str(), "erase/^xx$/");
-  EXPECT_EQ(algebra->GetValueAt(1)->str(), "fuzz/^zh/@z/");
+  EXPECT_EQ(algebra->GetValueAt(1)->str(), "derive/^zh/@z/");
 
   // Phase 2 (Keyboard Extension Runtime): reset mask to 0 and start Rime
   // WITHOUT loading the `fuzzy` module at all! Everything must work purely
   // from the deployed `build/` artifacts.
-  hamster::set_fuzzy_pinyin_mask(0, true);
+  hamster::set_fuzzy_pinyin_mask(0);
   {
     const char* kRuntimeOnlyModules[] = {"default", nullptr};
     ScopedRimeInstance keyboard_rime(sandbox, kRuntimeOnlyModules);
@@ -371,12 +370,11 @@ menu:
     ASSERT_NE(session, 0u);
     ASSERT_TRUE(api->select_schema(session, "test_pinyin"));
 
-    // 1. Exact spelling ("脏") ranks ahead of penalized fuzzy spelling ("张").
+    // 1. Both exact ("脏") and fuzzy ("张") candidates are produced cleanly,
+    //    with ranking handled directly by the Rime engine's dictionary weights.
     const auto zang_cands = QueryCandidates(session, "zang");
     ASSERT_TRUE(ContainsCandidate(zang_cands, "脏"));
     ASSERT_TRUE(ContainsCandidate(zang_cands, "张"));
-    EXPECT_LT(CandidateIndex(zang_cands, "脏"),
-              CandidateIndex(zang_cands, "张"));
 
     // 2. Virtual syllables not in base dictionary (`zuang` -> `zhuang`, `len`
     // -> `nen`) work natively.
@@ -417,9 +415,9 @@ schema_list:
   WriteFullPinyinSchema(sandbox.user_dir());
   WriteFlypySchemaSharingDict(sandbox.user_dir());
 
-  hamster::set_fuzzy_pinyin_mask(
-      hamster::kFuzzy_ZH_to_Z | hamster::kFuzzy_N_to_L | hamster::kFuzzy_H_to_F,
-      true);
+  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_ZH_to_Z |
+                                 hamster::kFuzzy_N_to_L |
+                                 hamster::kFuzzy_H_to_F);
 
   {
     const char* kDeployModules[] = {"default", "deployer", "fuzzy", nullptr};
@@ -433,7 +431,7 @@ schema_list:
   EXPECT_TRUE(fs::exists(sandbox.staging_dir() / "test_flypy.prism.bin"));
 
   // Runtime without `fuzzy` module loaded:
-  hamster::set_fuzzy_pinyin_mask(0, true);
+  hamster::set_fuzzy_pinyin_mask(0);
   {
     const char* kRuntimeOnlyModules[] = {"default", nullptr};
     ScopedRimeInstance keyboard_rime(sandbox, kRuntimeOnlyModules);
@@ -510,8 +508,8 @@ translator:
   enable_user_dict: false
 )YAML");
 
-  hamster::set_fuzzy_pinyin_mask(
-      hamster::kFuzzy_ZH_to_Z | hamster::kFuzzy_ENG_to_EN, true);
+  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_ZH_to_Z |
+                                 hamster::kFuzzy_ENG_to_EN);
 
   {
     const char* kDeployModules[] = {"default", "deployer", "fuzzy", nullptr};
@@ -519,7 +517,7 @@ translator:
     ASSERT_TRUE(rime_get_api()->deploy());
   }
 
-  hamster::set_fuzzy_pinyin_mask(0, true);
+  hamster::set_fuzzy_pinyin_mask(0);
   {
     const char* kRuntimeOnlyModules[] = {"default", nullptr};
     ScopedRimeInstance keyboard_rime(sandbox, kRuntimeOnlyModules);
@@ -638,7 +636,7 @@ translator:
   enable_user_dict: false
 )YAML");
 
-  hamster::set_fuzzy_pinyin_mask(kRimeFuzzy_AllValidMask, true);
+  hamster::set_fuzzy_pinyin_mask(kRimeFuzzy_AllValidMask);
   {
     const char* kDeployModules[] = {"default", "deployer", "fuzzy", nullptr};
     ScopedRimeInstance app_rime(sandbox, kDeployModules);
@@ -679,7 +677,7 @@ schema_list:
   auto* api = rime_get_api();
 
   // Round 1: Enable `ZH_to_Z`.
-  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_ZH_to_Z, true);
+  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_ZH_to_Z);
   ASSERT_TRUE(api->deploy());
 
   // Keep a live session open across subsequent deployments to verify in-memory
@@ -690,7 +688,7 @@ schema_list:
   EXPECT_FALSE(ContainsCandidate(QueryCandidates(live_session, "lan"), "南"));
 
   // Round 2: Switch mask to `N_to_L` (without touching any YAML file on disk).
-  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_N_to_L, true);
+  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_N_to_L);
   ASSERT_TRUE(api->deploy());
   api->destroy_session(live_session);
 
@@ -700,7 +698,7 @@ schema_list:
   EXPECT_TRUE(ContainsCandidate(QueryCandidates(session2, "lan"), "南"));
 
   // Round 3: Turn ALL fuzzy pinyin OFF (`mask = 0`) and redeploy.
-  hamster::set_fuzzy_pinyin_mask(0, true);
+  hamster::set_fuzzy_pinyin_mask(0);
   ASSERT_TRUE(api->deploy());
   api->destroy_session(session2);
 
@@ -714,7 +712,7 @@ schema_list:
 }
 
 TEST(FuzzyDeployIntegrationTest,
-     SwitchesBetweenFuzzAndDeriveAndWorksWithCorrectionPlugin) {
+     EmitsStandardDeriveRulesAndWorksWithCorrectionPlugin) {
   ScopedFuzzyMaskReset reset;
   ScopedTempDir sandbox("derive_and_correction");
 
@@ -732,32 +730,17 @@ schema_list:
                             "fuzzy",   "correction", nullptr};
   ScopedRimeInstance rime_inst(sandbox, kModules);
   auto* api = rime_get_api();
-  auto set_active_mask = [&](uint32_t mask, bool penalize) {
-    hamster::set_fuzzy_pinyin_mask(mask, penalize);
+  auto set_active_mask = [&](uint32_t mask) {
+    hamster::set_fuzzy_pinyin_mask(mask);
     if (RimeModule* mod = api->find_module("fuzzy"); mod && mod->get_api) {
       auto* mod_api = reinterpret_cast<RimeFuzzyDeployApi*>(mod->get_api());
       if (RIME_PROVIDED(mod_api, set_fuzzy_pinyin_mask)) {
-        mod_api->set_fuzzy_pinyin_mask(mask, penalize ? True : False);
+        mod_api->set_fuzzy_pinyin_mask(mask);
       }
     }
   };
 
-  // 1. Deploy with `penalize_fuzzy = true` -> emits `fuzz/^zh/@z/`.
-  set_active_mask(hamster::kFuzzy_ZH_to_Z, /*penalize_fuzzy=*/true);
-  ASSERT_TRUE(api->deploy());
-  {
-    rime::Config built;
-    ASSERT_TRUE(
-        built.LoadFromFile(sandbox.staging_dir() / "test_pinyin.schema.yaml"));
-    auto alg = built.GetList("speller/algebra");
-    ASSERT_NE(alg, nullptr);
-    ASSERT_GE(alg->size(), 2u);
-    EXPECT_EQ(alg->GetValueAt(1)->str(), "fuzz/^zh/@z/");
-  }
-
-  // 2. Same mask, flip `penalize_fuzzy = false` -> signature changes, rebuilds
-  // with `derive/^zh/@z/`.
-  set_active_mask(hamster::kFuzzy_ZH_to_Z, /*penalize_fuzzy=*/false);
+  set_active_mask(hamster::kFuzzy_ZH_to_Z);
   ASSERT_TRUE(api->deploy());
   {
     rime::Config built;
@@ -787,7 +770,7 @@ schema_list:
   ASSERT_NE(session, 0u);
   EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "zang"), "张"));
   api->destroy_session(session);
-  set_active_mask(0, true);
+  set_active_mask(0);
 }
 
 TEST(FuzzyDeployIntegrationTest,
@@ -919,9 +902,8 @@ translator:
 
   hamster::set_fuzzy_pinyin_mask(
       hamster::kFuzzy_ZH_to_Z | hamster::kFuzzy_F_to_H |
-          hamster::kFuzzy_H_to_F | hamster::kFuzzy_ENG_to_EN |
-          hamster::kFuzzy_IANG_to_IAN,
-      true);
+      hamster::kFuzzy_H_to_F | hamster::kFuzzy_ENG_to_EN |
+      hamster::kFuzzy_IANG_to_IAN);
 
   {
     const char* kDeployModules[] = {"default", "deployer", "fuzzy", nullptr};
@@ -938,7 +920,7 @@ translator:
   ASSERT_NE(wx_alg, nullptr);
   ASSERT_GT(wx_alg->size(), 12u);
   EXPECT_EQ(wx_alg->GetValueAt(9)->str(), "xlit/①②③④/7890");
-  EXPECT_EQ(wx_alg->GetValueAt(10)->str(), "fuzz/^zh/@z/");
+  EXPECT_EQ(wx_alg->GetValueAt(10)->str(), "derive/^zh/@z/");
 
   hamster::clear_fuzzy_pinyin_override();
   {
@@ -990,8 +972,8 @@ schema_list:
   WriteFullPinyinSchema(sandbox.user_dir());
 
   // Step 1: Host explicitly deploys with `ZH_to_Z | N_to_L`.
-  hamster::set_fuzzy_pinyin_mask(
-      hamster::kFuzzy_ZH_to_Z | hamster::kFuzzy_N_to_L, true);
+  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_ZH_to_Z |
+                                 hamster::kFuzzy_N_to_L);
   {
     const char* kModules[] = {"default", "deployer", "fuzzy", nullptr};
     ScopedRimeInstance rime1(sandbox, kModules);
@@ -1023,9 +1005,8 @@ schema_list:
     api->destroy_session(session);
   }
 
-  // Step 3: Explicit `set_fuzzy_pinyin_mask(0, true)` cleanly clears fuzzy
-  // rules.
-  hamster::set_fuzzy_pinyin_mask(0, true);
+  // Step 3: Explicit `set_fuzzy_pinyin_mask(0)` cleanly clears fuzzy rules.
+  hamster::set_fuzzy_pinyin_mask(0);
   {
     const char* kModules[] = {"default", "deployer", "fuzzy", nullptr};
     ScopedRimeInstance rime3(sandbox, kModules);
@@ -1055,7 +1036,7 @@ schema_list:
 
   // Pre-populate `shared/build` (`prebuilt_data_dir`) with an up-to-date
   // non-fuzzy build, then wipe `user/build` (`staging_dir`).
-  hamster::set_fuzzy_pinyin_mask(0, true);
+  hamster::set_fuzzy_pinyin_mask(0);
   {
     const char* kModules[] = {"default", "deployer", "fuzzy", nullptr};
     ScopedRimeInstance prebuilder(sandbox, kModules);
@@ -1072,7 +1053,7 @@ schema_list:
       ReadTextFile(prebuilt_dir / "test_pinyin.schema.yaml");
 
   // Enable fuzzy pinyin without touching any source YAML timestamps.
-  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_ZH_to_Z, true);
+  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_ZH_to_Z);
   {
     const char* kModules[] = {"default", "deployer", "fuzzy", nullptr};
     ScopedRimeInstance app_rime(sandbox, kModules);
@@ -1109,9 +1090,7 @@ schema_list:
   // Enable BOTH `N <-> L` and `R <-> L` simultaneously (plus `F <-> H`).
   hamster::set_fuzzy_pinyin_mask(
       hamster::kFuzzy_N_to_L | hamster::kFuzzy_L_to_N | hamster::kFuzzy_R_to_L |
-          hamster::kFuzzy_L_to_R | hamster::kFuzzy_F_to_H |
-          hamster::kFuzzy_H_to_F,
-      true);
+      hamster::kFuzzy_L_to_R | hamster::kFuzzy_F_to_H | hamster::kFuzzy_H_to_F);
   {
     const char* kModules[] = {"default", "deployer", "fuzzy", nullptr};
     ScopedRimeInstance app_rime(sandbox, kModules);
@@ -1202,7 +1181,7 @@ fixed:
   enable_user_dict: false
 )YAML");
 
-  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_ZH_to_Z, true);
+  hamster::set_fuzzy_pinyin_mask(hamster::kFuzzy_ZH_to_Z);
   {
     const char* kModules[] = {"default", "deployer", "fuzzy", nullptr};
     ScopedRimeInstance app_rime(sandbox, kModules);

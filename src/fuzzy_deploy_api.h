@@ -37,21 +37,18 @@ enum RimeFuzzyPinyinBit {
 };
 
 /*
- * Configures the fuzzy-pinyin bitmask to inject into compiled Mandarin pinyin
- * and double-pinyin schemas (`build/<schema>.schema.yaml` -> `.prism.bin`)
- * during subsequent Rime deployment tasks (`deploy`, `deploy_schema`,
- * `start_maintenance(True)`).
+ * Configures the fuzzy-pinyin bitmask to inject (`derive/...`) into compiled
+ * Mandarin pinyin and double-pinyin schemas (`build/<schema>.schema.yaml` ->
+ * `.prism.bin`) during subsequent Rime deployment tasks (`deploy`,
+ * `deploy_schema`, `start_maintenance(True)`).
  *
- * User source YAML files (`*.schema.yaml`, `*.custom.yaml`) are never modified,
- * and no runtime state or session management is required during input.
- *
- * When `penalize_fuzzy` is True (recommended), injected rules use `fuzz/...`
- * so exact spellings rank ahead of fuzzy spellings. When False, rules use
- * `derive/...` with equal spelling weight.
+ * Candidate ranking is delegated entirely to the Rime engine. User source YAML
+ * files (`*.schema.yaml`, `*.custom.yaml`) are never modified, and no runtime
+ * state or session management is required during input.
  */
-RIME_DLL void rime_set_fuzzy_pinyin_mask(uint32_t mask, Bool penalize_fuzzy);
+RIME_DLL void rime_set_fuzzy_pinyin_mask(uint32_t mask);
 
-RIME_DLL uint32_t rime_get_fuzzy_pinyin_mask(Bool* out_penalize_fuzzy);
+RIME_DLL uint32_t rime_get_fuzzy_pinyin_mask(void);
 
 /*
  * Resets the in-process fuzzy override back to the unconfigured pass-through
@@ -62,8 +59,8 @@ RIME_DLL void rime_clear_fuzzy_pinyin_override(void);
 
 typedef struct rime_fuzzy_deploy_api_t {
   int data_size;
-  void (*set_fuzzy_pinyin_mask)(uint32_t mask, Bool penalize_fuzzy);
-  uint32_t (*get_fuzzy_pinyin_mask)(Bool* out_penalize_fuzzy);
+  void (*set_fuzzy_pinyin_mask)(uint32_t mask);
+  uint32_t (*get_fuzzy_pinyin_mask)(void);
   void (*clear_fuzzy_pinyin_override)(void);
 } RimeFuzzyDeployApi;
 
@@ -97,9 +94,9 @@ enum FuzzyPinyinBit : uint32_t {
   kFuzzy_UANG_to_UAN = kRimeFuzzy_UANG_to_UAN,
 };
 
-RIME_DLL void set_fuzzy_pinyin_mask(uint32_t mask, bool penalize_fuzzy = true);
+RIME_DLL void set_fuzzy_pinyin_mask(uint32_t mask);
 
-RIME_DLL uint32_t get_fuzzy_pinyin_mask(bool* out_penalize_fuzzy = nullptr);
+RIME_DLL uint32_t get_fuzzy_pinyin_mask();
 
 RIME_DLL void clear_fuzzy_pinyin_override();
 

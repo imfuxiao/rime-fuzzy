@@ -14,10 +14,9 @@
 
 namespace rime::fuzzy {
 
-// Generates ordered `fuzz/...` (or `derive/...` when `penalize_fuzzy` is false)
-// spelling algebra formulas corresponding to `mask`.
-std::vector<std::string> BuildFuzzyAlgebraRules(uint32_t mask,
-                                                bool penalize_fuzzy);
+// Generates ordered `derive/...` spelling algebra formulas corresponding to
+// `mask`.
+std::vector<std::string> BuildFuzzyAlgebraRules(uint32_t mask);
 
 // Finds the index in `speller/algebra` where full-pinyin fuzzy rules should be
 // inserted: right after any leading `erase/...` rules and Unicode diacritic
