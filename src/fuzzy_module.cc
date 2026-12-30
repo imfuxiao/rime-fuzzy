@@ -267,7 +267,7 @@ class FuzzyConfigCompilerPlugin : public rime::ConfigCompilerPlugin {
       merged->Append(algebra->GetAt(i));
     }
     for (const auto& rule : rules) {
-      if (existing.find(rule) == existing.end()) {
+      if (rule == "xform/^@//" || existing.find(rule) == existing.end()) {
         merged->Append(rime::New<rime::ConfigValue>(rule));
       }
     }

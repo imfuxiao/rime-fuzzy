@@ -1197,6 +1197,111 @@ fixed:
   EXPECT_EQ(isolated_prism, "test_moran_like");
 }
 
+TEST(FuzzyDeployIntegrationTest,
+     SupportsDirectTonedDoublePinyinAndPreservesSentinelStripWhenPreexisting) {
+  ScopedFuzzyMaskReset reset;
+  ScopedTempDir sandbox("direct_toned_dp");
+
+  WriteTextFile(sandbox.user_dir() / "default.yaml",
+                R"YAML(config_version: "1.0"
+schema_list:
+  - schema: wx_direct_dp
+)YAML");
+  WriteTextFile(sandbox.user_dir() / "wx_direct_dp.dict.yaml",
+                R"YAML(---
+name: wx_direct_dp
+version: "1.0"
+sort: by_weight
+...
+张	zhāng	100
+风	fēng	100
+灰	huī	100
+花	huā	100
+饭	fàn	100
+汉	hàn	100
+良	liáng	100
+略	luè	100
+)YAML");
+  // Direct-toned double-pinyin (modeled after `万象双拼`, without a
+  // tone-stripping `xlit`), plus a pre-existing trailing `xform/^@//` rule in
+  // the user's schema to verify injected stage sentinel strips are never
+  // dropped by deduplication.
+  WriteTextFile(sandbox.user_dir() / "wx_direct_dp.schema.yaml",
+                R"YAML(schema:
+  schema_id: wx_direct_dp
+  name: 带调直映双拼测试
+engine:
+  processors: [speller, selector, express_editor]
+  segmentors: [abc_segmentor, fallback_segmentor]
+  translators: [script_translator]
+speller:
+  alphabet: zyxwvutsrqponmlkjihgfedcba
+  delimiter: " '"
+  algebra:
+    - xform/Ⅹ//
+    - xform/^zh/V/
+    - xform/^(.)(āng)$/$1K/
+    - xform/^(.)(ān)$/$1P/
+    - xform/^(.)(àn)$/$1J/
+    - xform/^(.)(ēng)$/$1C/
+    - xform/^(.)(ēn)$/$1B/
+    - xform/^(.)(ēi)$/$1W/
+    - xform/^(.)(uī)$/$1V/
+    - xform/^(.)(uā)$/$1Y/
+    - xform/^(.)(ā)$/$1A/
+    - xform/^(.)(iáng)$/$1I/
+    - xform/^(.)(ián)$/$1X/
+    - xform/^(.)(uè)$/$1T/
+    - xlit/ABCDEFGHIJKLMNOPQRSTUVWXYZ/abcdefghijklmnopqrstuvwxyz/
+    - xform/^@//
+translator:
+  dictionary: wx_direct_dp
+  enable_user_dict: false
+)YAML");
+
+  hamster::set_fuzzy_pinyin_mask(
+      hamster::kFuzzy_ZH_to_Z | hamster::kFuzzy_F_to_H |
+      hamster::kFuzzy_H_to_F | hamster::kFuzzy_ANG_to_AN |
+      hamster::kFuzzy_ENG_to_EN | hamster::kFuzzy_IANG_to_IAN |
+      hamster::kFuzzy_L_to_R);
+  {
+    const char* kModules[] = {"default", "deployer", "fuzzy", nullptr};
+    ScopedRimeInstance app_rime(sandbox, kModules);
+    ASSERT_TRUE(rime_get_api()->deploy());
+  }
+
+  hamster::clear_fuzzy_pinyin_override();
+  {
+    const char* kRuntimeOnlyModules[] = {"default", nullptr};
+    ScopedRimeInstance keyboard_rime(sandbox, kRuntimeOnlyModules);
+    auto* api = rime_get_api();
+    RimeSessionId session = api->create_session();
+    ASSERT_NE(session, 0u);
+    ASSERT_TRUE(api->select_schema(session, "wx_direct_dp"));
+
+    // `zhāng` (vk): `zh->z` => `zk`; `ang->an` => `vp`; both => `zp`!
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "zk"), "张"));
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "vp"), "张"));
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "zp"), "张"));
+    // `fēng` (fc): `eng->en` (`fēn`) => `fb`, `f->h` (`hēng`) => `hc`!
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "fb"), "风"));
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "hc"), "风"));
+    // `huī` (hv): `h->f` (`fēi`) => `fw`; `huā` (hy): `h->f` (`fā`) => `fa`!
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "fw"), "灰"));
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "fa"), "花"));
+    // `fàn` (fj) <-> `hàn` (hj) same-final direct-toned UTF-8!
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "hj"), "饭"));
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "fj"), "汉"));
+    // `liáng` (li): `iang->ian` (`lián`) => `lx`!
+    EXPECT_TRUE(ContainsCandidate(QueryCandidates(session, "lx"), "良"));
+    // `luè` (lt): `L_to_R` must NOT falsely match UTF-8 `è` after `u` (`rt`
+    // must NOT match "略")!
+    EXPECT_FALSE(ContainsCandidate(QueryCandidates(session, "rt"), "略"));
+
+    api->destroy_session(session);
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {

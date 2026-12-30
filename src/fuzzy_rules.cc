@@ -717,36 +717,80 @@ std::vector<std::string> BuildFuzzyAlgebraRules(uint32_t mask) {
   if (effective & kRimeFuzzy_L_to_N) {
     add_initial("/^l/@n/");
   }
+  // Suffix pattern matching end-of-syllable, tone digits (`0-9`), or ASCII
+  // auxiliary-code delimiters (`;`, `[`, etc.) without ever matching ASCII
+  // letters or trailing UTF-8 multibyte vowels (e.g. `è` in `luè`).
+#define FUZZY_SUFFIX "($|[0-9;\\[\\],._-].*)"
+#define FUZZY_A "(a|ā|á|ǎ|à)"
+#define FUZZY_E "(e|ē|é|ě|è)"
+#define FUZZY_I "(i|ī|í|ǐ|ì)"
+#define FUZZY_O "(o|ō|ó|ǒ|ò)"
+#define FUZZY_U "(u|ū|ú|ǔ|ù)"
+#define FUZZY_NC_A "(?:a|ā|á|ǎ|à)"
+#define FUZZY_NC_E "(?:e|ē|é|ě|è)"
+#define FUZZY_NC_O "(?:o|ō|ó|ǒ|ò)"
+#define FUZZY_NC_U "(?:u|ū|ú|ǔ|ù)"
+
   if (effective & kRimeFuzzy_F_to_H) {
     // Both canonical labial-velar (`fa->hua`, `fei->hui`, `fen->hun`,
     // `feng->hong`, `fo->huo`) and same-final (`fa->ha`, `fan->han`,
     // `fang->hang`, `fei->hei`, `fen->hen`, `feng->heng`, `fou->hou`, `fu->hu`)
-    // mappings, producing only valid Mandarin syllables for double-pinyin.
-    add_initial("/^f(a|an|ang|ei|en|eng|ou|u)($|[^a-z].*)/@h$1$2/");
-    add_initial("/^fa(n|ng)?($|[^a-z].*)/@hua$1$2/");
-    add_initial("/^fei($|[^a-z].*)/@hui$1/");
-    add_initial("/^fen($|[^a-z].*)/@hun$1/");
-    add_initial("/^feng($|[^a-z].*)/@hong$1/");
-    add_initial("/^fo($|[^a-z].*)/@huo$1/");
+    // mappings, supporting both ASCII and direct-toned UTF-8 syllables.
+    add_initial("/^f(" FUZZY_NC_A "(?:n|ng)?|" FUZZY_NC_E
+                "(?:i|n|ng)|" FUZZY_NC_O "u|" FUZZY_NC_U ")" FUZZY_SUFFIX
+                "/@h$1$2/");
+    add_initial("/^f" FUZZY_A "(n|ng)?" FUZZY_SUFFIX "/@hu$1$2$3/");
+    add_initial("/^fei" FUZZY_SUFFIX "/@hui$1/");
+    add_initial("/^fēi" FUZZY_SUFFIX "/@huī$1/");
+    add_initial("/^féi" FUZZY_SUFFIX "/@huí$1/");
+    add_initial("/^fěi" FUZZY_SUFFIX "/@huǐ$1/");
+    add_initial("/^fèi" FUZZY_SUFFIX "/@huì$1/");
+    add_initial("/^fen" FUZZY_SUFFIX "/@hun$1/");
+    add_initial("/^fēn" FUZZY_SUFFIX "/@hūn$1/");
+    add_initial("/^fén" FUZZY_SUFFIX "/@hún$1/");
+    add_initial("/^fěn" FUZZY_SUFFIX "/@hǔn$1/");
+    add_initial("/^fèn" FUZZY_SUFFIX "/@hùn$1/");
+    add_initial("/^feng" FUZZY_SUFFIX "/@hong$1/");
+    add_initial("/^fēng" FUZZY_SUFFIX "/@hōng$1/");
+    add_initial("/^féng" FUZZY_SUFFIX "/@hóng$1/");
+    add_initial("/^fěng" FUZZY_SUFFIX "/@hǒng$1/");
+    add_initial("/^fèng" FUZZY_SUFFIX "/@hòng$1/");
+    add_initial("/^f" FUZZY_O FUZZY_SUFFIX "/@hu$1$2/");
   }
   if (effective & kRimeFuzzy_H_to_F) {
-    add_initial("/^h(a|an|ang|ei|en|eng|ou|u)($|[^a-z].*)/@f$1$2/");
-    add_initial("/^hua(n|ng)?($|[^a-z].*)/@fa$1$2/");
-    add_initial("/^hui($|[^a-z].*)/@fei$1/");
-    add_initial("/^hun($|[^a-z].*)/@fen$1/");
-    add_initial("/^hong($|[^a-z].*)/@feng$1/");
-    add_initial("/^huo($|[^a-z].*)/@fo$1/");
+    add_initial("/^h(" FUZZY_NC_A "(?:n|ng)?|" FUZZY_NC_E
+                "(?:i|n|ng)|" FUZZY_NC_O "u|" FUZZY_NC_U ")" FUZZY_SUFFIX
+                "/@f$1$2/");
+    add_initial("/^hu" FUZZY_A "(n|ng)?" FUZZY_SUFFIX "/@f$1$2$3/");
+    add_initial("/^hui" FUZZY_SUFFIX "/@fei$1/");
+    add_initial("/^huī" FUZZY_SUFFIX "/@fēi$1/");
+    add_initial("/^huí" FUZZY_SUFFIX "/@féi$1/");
+    add_initial("/^huǐ" FUZZY_SUFFIX "/@fěi$1/");
+    add_initial("/^huì" FUZZY_SUFFIX "/@fèi$1/");
+    add_initial("/^hun" FUZZY_SUFFIX "/@fen$1/");
+    add_initial("/^hūn" FUZZY_SUFFIX "/@fēn$1/");
+    add_initial("/^hún" FUZZY_SUFFIX "/@fén$1/");
+    add_initial("/^hǔn" FUZZY_SUFFIX "/@fěn$1/");
+    add_initial("/^hùn" FUZZY_SUFFIX "/@fèn$1/");
+    add_initial("/^hong" FUZZY_SUFFIX "/@feng$1/");
+    add_initial("/^hōng" FUZZY_SUFFIX "/@fēng$1/");
+    add_initial("/^hóng" FUZZY_SUFFIX "/@féng$1/");
+    add_initial("/^hǒng" FUZZY_SUFFIX "/@fěng$1/");
+    add_initial("/^hòng" FUZZY_SUFFIX "/@fèng$1/");
+    add_initial("/^hu" FUZZY_O FUZZY_SUFFIX "/@f$1$2/");
   }
   if (effective & kRimeFuzzy_R_to_L) {
     add_initial("/^r/@l/");
   }
   if (effective & kRimeFuzzy_L_to_R) {
     // Restrict `l -> r` to finals compatible with Mandarin `r-` (excluding
-    // palatal `lia/lian/liang/liao/lie/lin/ling/liu` and `lv/lve/lue` so
+    // palatal `lia/lian/liang/liao/lie/lin/ling/liu` and `lv/lve/lue/luè` so
     // double-pinyin empty slots like `rm`/`ry`/`rt` are never polluted).
     add_initial(
-        "/^l(an|ang|ao|e|en|eng|i|ong|ou|u|ua|uan|ui|un|uo)($|[^a-z].*)/"
-        "@r$1$2/");
+        "/^l((?:a|ā|á|ǎ|à)(?:n|ng|o)|(?:e|ē|é|ě|è)(?:n|ng)?|"
+        "(?:i|ī|í|ǐ|ì)|(?:o|ō|ó|ǒ|ò)(?:ng|u)|(?:u|ū|ú|ǔ|ù)(?:n)?|"
+        "u(?:a|ā|á|ǎ|à)(?:n)?|u(?:i|ī|í|ǐ|ì)|u(?:o|ō|ó|ǒ|ò))" FUZZY_SUFFIX
+        "/@r$1$2/");
   }
   if (emitted_initial) {
     rules.emplace_back("xform/^@//");
@@ -754,39 +798,53 @@ std::vector<std::string> BuildFuzzyAlgebraRules(uint32_t mask) {
 
   // 2. Final nasal fuzzy rules (`an/ang`, `en/eng`, `in/ing`, `ian/iang`,
   // `uan/uang` are mutually orthogonal; leading `@` avoids redundant round-trip
-  // derivation when bidirectional pairs are enabled, and trailing
-  // `($|[^a-z].*)` preserves tone digits or auxiliary-code suffixes such as
-  // `zhang7` / `zhang;ab`).
+  // derivation when bidirectional pairs are enabled, toned vowels are preserved
+  // in `$2`, and `FUZZY_SUFFIX` preserves tone digits or auxiliary suffixes).
   if (effective & kRimeFuzzy_AN_to_ANG) {
-    add_final("/^([bpmfdtnlgkhzcsr]h?)?an($|[^a-z].*)/@$1ang$2/");
+    add_final("/^([bpmfdtnlgkhzcsr]h?)?" FUZZY_A "n" FUZZY_SUFFIX
+              "/@$1$2ng$3/");
   }
   if (effective & kRimeFuzzy_ANG_to_AN) {
-    add_final("/^([bpmfdtnlgkhzcsr]h?)?ang($|[^a-z].*)/@$1an$2/");
+    add_final("/^([bpmfdtnlgkhzcsr]h?)?" FUZZY_A "ng" FUZZY_SUFFIX
+              "/@$1$2n$3/");
   }
   if (effective & kRimeFuzzy_EN_to_ENG) {
-    add_final("/^([bpmfdtnlgkhzcsrw]h?)?en($|[^a-z].*)/@$1eng$2/");
+    add_final("/^([bpmfdtnlgkhzcsrw]h?)?" FUZZY_E "n" FUZZY_SUFFIX
+              "/@$1$2ng$3/");
   }
   if (effective & kRimeFuzzy_ENG_to_EN) {
-    add_final("/^([bpmfdtnlgkhzcsrw]h?)?eng($|[^a-z].*)/@$1en$2/");
+    add_final("/^([bpmfdtnlgkhzcsrw]h?)?" FUZZY_E "ng" FUZZY_SUFFIX
+              "/@$1$2n$3/");
   }
   if (effective & kRimeFuzzy_IN_to_ING) {
-    add_final("/^([bpmfdtnljqxy])in($|[^a-z].*)/@$1ing$2/");
+    add_final("/^([bpmfdtnljqxy])" FUZZY_I "n" FUZZY_SUFFIX "/@$1$2ng$3/");
   }
   if (effective & kRimeFuzzy_ING_to_IN) {
-    add_final("/^([bpmfdtnljqxy])ing($|[^a-z].*)/@$1in$2/");
+    add_final("/^([bpmfdtnljqxy])" FUZZY_I "ng" FUZZY_SUFFIX "/@$1$2n$3/");
   }
   if (effective & kRimeFuzzy_IAN_to_IANG) {
-    add_final("/^([bpmfdtnljqx]i|y)an($|[^a-z].*)/@$1ang$2/");
+    add_final("/^([bpmfdtnljqx]i|y)" FUZZY_A "n" FUZZY_SUFFIX "/@$1$2ng$3/");
   }
   if (effective & kRimeFuzzy_IANG_to_IAN) {
-    add_final("/^([bpmfdtnljqx]i|y)ang($|[^a-z].*)/@$1an$2/");
+    add_final("/^([bpmfdtnljqx]i|y)" FUZZY_A "ng" FUZZY_SUFFIX "/@$1$2n$3/");
   }
   if (effective & kRimeFuzzy_UAN_to_UANG) {
-    add_final("/^([dtnlgkhzcsr]h?u|w)an($|[^a-z].*)/@$1ang$2/");
+    add_final("/^([dtnlgkhzcsr]h?u|w)" FUZZY_A "n" FUZZY_SUFFIX "/@$1$2ng$3/");
   }
   if (effective & kRimeFuzzy_UANG_to_UAN) {
-    add_final("/^([dtnlgkhzcsr]h?u|w)ang($|[^a-z].*)/@$1an$2/");
+    add_final("/^([dtnlgkhzcsr]h?u|w)" FUZZY_A "ng" FUZZY_SUFFIX "/@$1$2n$3/");
   }
+
+#undef FUZZY_NC_U
+#undef FUZZY_NC_O
+#undef FUZZY_NC_E
+#undef FUZZY_NC_A
+#undef FUZZY_U
+#undef FUZZY_O
+#undef FUZZY_I
+#undef FUZZY_E
+#undef FUZZY_A
+#undef FUZZY_SUFFIX
   if (emitted_final) {
     rules.emplace_back("xform/^@//");
   }
